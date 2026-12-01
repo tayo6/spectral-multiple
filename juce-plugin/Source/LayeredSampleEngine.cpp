@@ -457,12 +457,14 @@ void LayeredSampleEngine::resetVoice (Voice& voice) noexcept
 void LayeredSampleEngine::publishVoiceTailState (int layer, int voiceIndex,
                                                  bool active, bool inRelease,
                                                  double remainingSeconds,
-                                                 double releaseRemainingSeconds) noexcept
+                                                 double releaseRemainingSeconds,
+                                                 float playheadNormValue) noexcept
 {
     auto& state = voiceTailStates[(size_t) layer][(size_t) voiceIndex];
     state.inRelease.store (inRelease, std::memory_order_relaxed);
     state.remainingSeconds.store (remainingSeconds, std::memory_order_relaxed);
     state.releaseRemainingSeconds.store (releaseRemainingSeconds, std::memory_order_relaxed);
+    state.playheadNorm.store (playheadNormValue, std::memory_order_relaxed);
     state.active.store (active, std::memory_order_release);
 }
 
@@ -843,6 +845,12 @@ void LayeredSampleEngine::setLayerParameters (int layer, const LayerParameters& 
     target.trimEnd = juce::jlimit (target.trimStart + 0.005f, 1.0f, p.trimEnd);
     target.fadeInMs = juce::jlimit (0.0f, 2000.0f, p.fadeInMs);
     target.fadeOutMs = juce::jlimit (0.0f, 5000.0f, p.fadeOutMs);
+    target.loopStart = juce::jlimit (0.0f, 0.99f, p.loopStart);
+    target.loopEnd = juce::jlimit (0.0f, 1.0f, p.loopEnd);
+    if (target.loopEnd < target.loopStart + 0.001f)
+        target.loopEnd = target.loopStart; // degenerate range: sustain loop stays disengaged
+    target.voices = juce::jlimit (1, kVoicesPerLayer, p.voices);
+    target.routeToMixerBus = p.routeToMixerBus;
 }
 
 bool LayeredSampleEngine::isLayerAudible (int layer) const noexcept
@@ -890,10 +898,13 @@ void LayeredSampleEngine::startLayer (int layer, bool ignoreTimingShift) noexcep
 
     auto& layerVoices = voices[(size_t) layer];
 
+    // The Kick-909 Voices tile caps how many of the fixed voice slots may sound.
+    const int usableVoices = juce::jlimit (1, kVoicesPerLayer, parameters[(size_t) layer].voices);
+
     int selectedVoice = -1;
-    for (int offset = 0; offset < kVoicesPerLayer; ++offset)
+    for (int offset = 0; offset < usableVoices; ++offset)
     {
-        const int candidate = (nextVoiceToSteal[(size_t) layer] + offset) % kVoicesPerLayer;
+        const int candidate = (nextVoiceToSteal[(size_t) layer] + offset) % usableVoices;
         if (! layerVoices[(size_t) candidate].active)
         {
             selectedVoice = candidate;
@@ -906,9 +917,9 @@ void LayeredSampleEngine::startLayer (int layer, bool ignoreTimingShift) noexcep
         // Prefer stealing the oldest voice deterministically.
         int bestAge = -1;
         selectedVoice = nextVoiceToSteal[(size_t) layer];
-        for (int offset = 0; offset < kVoicesPerLayer; ++offset)
+        for (int offset = 0; offset < usableVoices; ++offset)
         {
-            const int candidate = (nextVoiceToSteal[(size_t) layer] + offset) % kVoicesPerLayer;
+            const int candidate = (nextVoiceToSteal[(size_t) layer] + offset) % usableVoices;
             if (layerVoices[(size_t) candidate].ageSamples > bestAge)
             {
                 bestAge = layerVoices[(size_t) candidate].ageSamples;
@@ -917,7 +928,7 @@ void LayeredSampleEngine::startLayer (int layer, bool ignoreTimingShift) noexcep
         }
     }
 
-    nextVoiceToSteal[(size_t) layer] = (selectedVoice + 1) % kVoicesPerLayer;
+    nextVoiceToSteal[(size_t) layer] = (selectedVoice + 1) % usableVoices;
 
     auto& voice = layerVoices[(size_t) selectedVoice];
     assignVoiceSample (voice, sample);
@@ -1157,6 +1168,38 @@ float LayeredSampleEngine::renderLayerSample (int layer, float& left, float& rig
             continue;
         }
 
+        // Sustain loop window (Loop Start/End flags), clamped inside the trim window.
+        bool loopActive = (p.loopEnd - p.loopStart) > 0.001f;
+        int loopStartIdx = trimStartIdx, loopEndIdx = trimEndIdx;
+        if (loopActive)
+        {
+            loopStartIdx = juce::jmax (trimStartIdx,
+                juce::jlimit (0, length - 2, (int) std::floor ((double) p.loopStart * (double) length)));
+            loopEndIdx = juce::jmin (trimEndIdx,
+                juce::jlimit (loopStartIdx + 1, length, (int) std::ceil ((double) p.loopEnd * (double) length)));
+            if (loopEndIdx - loopStartIdx < 2)
+                loopActive = false;
+        }
+
+        // Looping voices live for the AHDSR span when the envelope is engaged,
+        // otherwise for a bounded hold after which they play out through the tail.
+        const float effAttackMs = juce::jmax (0.1f, p.attackMs);
+        const float effHoldMs = juce::jmax (0.0f, p.holdMs);
+        const float effDecayMs = juce::jmax (0.1f, p.decayMs);
+        const float effReleaseMs = juce::jmax (0.1f, p.releaseMs);
+        const double loopLifeSamples = p.envEnabled
+            ? (double) (effAttackMs + effHoldMs + effDecayMs + effReleaseMs) * 0.001 * sr
+            : kDefaultLoopHoldSeconds * sr;
+
+        if (loopActive && p.envEnabled && (double) voice.ageSamples >= loopLifeSamples)
+        {
+            // AHDSR completed: the sustain loop fades out with the envelope.
+            resetVoice (voice);
+            continue;
+        }
+
+        const bool keepLooping = loopActive && (double) voice.ageSamples < loopLifeSamples;
+
         const double u = juce::jlimit (0.0, 1.0, voice.position / (double) trimmedLength);
         const double baseSpeed = (voice.sample->sourceSampleRate / sr)
                                * std::pow (2.0, (double) p.pitchSemitones / 12.0);
@@ -1196,22 +1239,34 @@ float LayeredSampleEngine::renderLayerSample (int layer, float& left, float& rig
         float envelope = 1.0f;
         if (p.envEnabled)
         {
-            const auto sched = computeEnvelopeSchedule (p, totalDurationMs);
-            if (remainingMs <= sched.releaseMs)
+            if (loopActive)
             {
-                if (! voice.inRelease)
-                {
-                    voice.releaseStartLevel = envelopeLevelAtMs (p, sched, elapsedMs);
-                    voice.inRelease = true;
-                }
-
-                const float releaseProgress = juce::jlimit (0.0f, 1.0f, 1.0f - remainingMs / juce::jmax (0.1f, sched.releaseMs));
-                envelope = flSegmentLevel (releaseProgress, voice.releaseStartLevel, 0.0f,
-                                           p.releaseCurve, p.releaseTension);
+                // Age-driven schedule across the full AHDSR span: attack/decay run
+                // once, sustain holds across loop wraps, release fades the loop out.
+                const float lifeMs = (float) (loopLifeSamples / sr * 1000.0);
+                const auto sched = computeEnvelopeSchedule (p, lifeMs);
+                const float ageMs = (float) ((double) voice.ageSamples / sr * 1000.0);
+                envelope = evaluateCompleteEnvelopeAtMs (p, sched, ageMs);
             }
             else
             {
-                envelope = envelopeLevelAtMs (p, sched, elapsedMs);
+                const auto sched = computeEnvelopeSchedule (p, totalDurationMs);
+                if (remainingMs <= sched.releaseMs)
+                {
+                    if (! voice.inRelease)
+                    {
+                        voice.releaseStartLevel = envelopeLevelAtMs (p, sched, elapsedMs);
+                        voice.inRelease = true;
+                    }
+
+                    const float releaseProgress = juce::jlimit (0.0f, 1.0f, 1.0f - remainingMs / juce::jmax (0.1f, sched.releaseMs));
+                    envelope = flSegmentLevel (releaseProgress, voice.releaseStartLevel, 0.0f,
+                                               p.releaseCurve, p.releaseTension);
+                }
+                else
+                {
+                    envelope = envelopeLevelAtMs (p, sched, elapsedMs);
+                }
             }
         }
         else
@@ -1224,7 +1279,9 @@ float LayeredSampleEngine::renderLayerSample (int layer, float& left, float& rig
         const float fadeInGain = fadeInSamples > 0.5f
             ? juce::jlimit (0.0f, 1.0f, (float) voice.ageSamples / fadeInSamples)
             : 1.0f;
-        const float fadeOutGain = fadeOutSamples > 0.5f
+        // The tail fade targets the sample end; while the sustain loop holds,
+        // the AHDSR (or the loop hold) owns the fade instead.
+        const float fadeOutGain = (! loopActive && fadeOutSamples > 0.5f)
             ? juce::jlimit (0.0f, 1.0f, remainingSamplesBase / fadeOutSamples)
             : 1.0f;
 
@@ -1236,8 +1293,30 @@ float LayeredSampleEngine::renderLayerSample (int layer, float& left, float& rig
         voice.position += speed;
         ++voice.ageSamples;
 
-        if (voice.position >= (double) trimmedLength)
+        if (keepLooping)
+        {
+            // Wrap the sustain loop: loopEnd -> loopStart (forward) or
+            // loopStart -> loopEnd (reverse). Position stays trim-relative.
+            const double loopLen = (double) (loopEndIdx - loopStartIdx);
+            if (! p.reverse)
+            {
+                const double wrapAt = (double) (loopEndIdx - trimStartIdx);
+                if (voice.position >= wrapAt)
+                    voice.position = (double) (loopStartIdx - trimStartIdx)
+                                     + std::fmod (voice.position - wrapAt, loopLen);
+            }
+            else
+            {
+                const double wrapAt = (double) (trimEndIdx - 1 - loopStartIdx);
+                if (voice.position >= wrapAt)
+                    voice.position = (double) (trimEndIdx - loopEndIdx)
+                                     + std::fmod (voice.position - wrapAt, loopLen);
+            }
+        }
+        else if (voice.position >= (double) trimmedLength)
+        {
             resetVoice (voice);
+        }
     }
 
     if (layerHighPassActive[(size_t) layer])
@@ -1296,6 +1375,60 @@ double LayeredSampleEngine::computeActiveTailSeconds() noexcept
             const double baseSpeed = (voice.sample->sourceSampleRate / sr)
                                    * std::pow (2.0, (double) p.pitchSemitones / 12.0);
             const double safeBaseSpeed = juce::jmax (0.0001, baseSpeed);
+
+            // Absolute playhead across the full sample (drives the scope cursor).
+            const double absPos = p.reverse
+                ? ((double) (trimEndIdx - 1) - voice.position)
+                : ((double) trimStartIdx + voice.position);
+            const float playhead = (float) juce::jlimit (0.0, 1.0, absPos / (double) juce::jmax (1, length));
+
+            // Sustain loop window, mirrored from renderLayerSample().
+            bool loopActive = (p.loopEnd - p.loopStart) > 0.001f;
+            if (loopActive)
+            {
+                const int loopStartIdx = juce::jmax (trimStartIdx,
+                    juce::jlimit (0, length - 2, (int) std::floor ((double) p.loopStart * (double) length)));
+                const int loopEndIdx = juce::jmin (trimEndIdx,
+                    juce::jlimit (loopStartIdx + 1, length, (int) std::ceil ((double) p.loopEnd * (double) length)));
+                if (loopEndIdx - loopStartIdx < 2)
+                    loopActive = false;
+            }
+
+            if (loopActive)
+            {
+                // Bounded looping life: the AHDSR span, or a fixed hold plus the
+                // remaining tail once the loop disengages.
+                const double loopLifeSamples = p.envEnabled
+                    ? (double) (juce::jmax (0.1f, p.attackMs) + juce::jmax (0.0f, p.holdMs)
+                                + juce::jmax (0.1f, p.decayMs) + juce::jmax (0.1f, p.releaseMs)) * 0.001 * sr
+                    : kDefaultLoopHoldSeconds * sr;
+                const double holdRemaining = juce::jmax (0.0, loopLifeSamples - (double) voice.ageSamples);
+
+                double tailSamples = 0.0;
+                if (! p.envEnabled)
+                    tailSamples = juce::jmax (0.0, (double) trimEndIdx - absPos) / safeBaseSpeed;
+
+                const double remainingSeconds = ((double) juce::jmax (0, voice.delayRemaining)
+                                                 + holdRemaining + tailSamples) / sr;
+
+                bool inRelease = false;
+                double releaseRemainingSeconds = 0.0;
+                if (p.envEnabled)
+                {
+                    const double ageS = (double) voice.ageSamples / sr;
+                    const double lifeS = loopLifeSamples / sr;
+                    const double releaseStartS = (double) (juce::jmax (0.1f, p.attackMs)
+                                                           + juce::jmax (0.0f, p.holdMs)
+                                                           + juce::jmax (0.1f, p.decayMs)) * 0.001;
+                    inRelease = ageS >= releaseStartS;
+                    releaseRemainingSeconds = juce::jmax (0.0, lifeS - ageS);
+                }
+
+                publishVoiceTailState (layer, v, true, inRelease, remainingSeconds, releaseRemainingSeconds, playhead);
+                maxTailSeconds = juce::jmax (maxTailSeconds, remainingSeconds);
+                continue;
+            }
+
             const double u0 = juce::jlimit (0.0, 1.0, voice.position / (double) trimmedLength);
             auto integratePogoSamples = [&] (double uStart, double uEnd) noexcept -> double
             {
@@ -1338,7 +1471,7 @@ double LayeredSampleEngine::computeActiveTailSeconds() noexcept
                     : (integratePogoSamples (uRelStart, 1.0) / sr);
             }
 
-            publishVoiceTailState (layer, v, true, inRelease, remainingSeconds, releaseRemainingSeconds);
+            publishVoiceTailState (layer, v, true, inRelease, remainingSeconds, releaseRemainingSeconds, playhead);
             maxTailSeconds = juce::jmax (maxTailSeconds, remainingSeconds);
         }
     }
@@ -1366,6 +1499,7 @@ LayeredSampleEngine::VoiceTailSnapshot LayeredSampleEngine::getVoiceTailSnapshot
     snapshot.inRelease = state.inRelease.load (std::memory_order_relaxed);
     snapshot.remainingSeconds = state.remainingSeconds.load (std::memory_order_relaxed);
     snapshot.releaseRemainingSeconds = state.releaseRemainingSeconds.load (std::memory_order_relaxed);
+    snapshot.playheadNorm = state.playheadNorm.load (std::memory_order_relaxed);
     return snapshot;
 }
 
@@ -1505,16 +1639,26 @@ void LayeredSampleEngine::processBlock (const juce::AudioBuffer<float>& triggerI
             layerBuffers[(size_t) layer].setSample (0, sample, layerL);
             layerBuffers[(size_t) layer].setSample (1, sample, layerR);
 
-            if (auto* bus = layerOutputs[(size_t) layer])
+            auto* layerBus = layerOutputs[(size_t) layer];
+            if (layerBus != nullptr)
             {
-                if (bus->getNumChannels() > 0)
-                    bus->setSample (0, sample, layerL);
-                if (bus->getNumChannels() > 1)
-                    bus->setSample (1, sample, layerR);
+                if (layerBus->getNumChannels() > 0)
+                    layerBus->setSample (0, sample, layerL);
+                if (layerBus->getNumChannels() > 1)
+                    layerBus->setSample (1, sample, layerR);
             }
 
-            masterL += layerL;
-            masterR += layerR;
+            // Mixer/Insert routing: a pad switched to "Mixer" leaves the master
+            // sum as soon as the host exposes its dedicated output bus; without
+            // the bus it falls back to the insert path so audio is never lost.
+            const bool busAvailable = layerBus != nullptr && layerBus->getNumChannels() > 0;
+            const bool insertIntoMaster = ! (parameters[(size_t) layer].routeToMixerBus && busAvailable);
+
+            if (insertIntoMaster)
+            {
+                masterL += layerL;
+                masterR += layerR;
+            }
         }
 
         if (outputChannels > 1)
