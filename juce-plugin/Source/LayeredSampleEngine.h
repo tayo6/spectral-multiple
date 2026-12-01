@@ -26,18 +26,39 @@ class LayeredSampleEngine final
 public:
     static constexpr int kNumLayers = 6;
     static constexpr int kPreLayers = 3;
-    // Fixed polyphony per slot: repeated hits can overlap without audio-thread allocation.
+    // Default polyphony per slot: repeated hits can overlap without audio-thread allocation.
     static constexpr int kVoicesPerLayer = 4;
+    // Hard upper bound for the per-layer voice count (the Voices pad control).
+    static constexpr int kMaxVoicesPerLayer = 16;
     static constexpr double kMaximumPreRollMilliseconds = 100.0;
     static constexpr double kDefaultPreRollMilliseconds = 50.0;
     static constexpr int kPreviewPoints = 2048;
+    // Static per-sample spectrum bins (log-spaced 20 Hz .. 20 kHz, matching the
+    // processor's live spectrum mapping) computed once at sample-load time.
+    static constexpr int kPreviewSpectrumBins = 512;
+    // Tail reported for voices that loop forever (no envelope to end them).
+    static constexpr double kLoopingVoiceTailSeconds = 4.0;
 
     struct WaveformPreview
     {
         std::array<float, kPreviewPoints> minimum {};
         std::array<float, kPreviewPoints> maximum {};
+        std::array<float, kPreviewPoints> minimumL {};
+        std::array<float, kPreviewPoints> maximumL {};
+        std::array<float, kPreviewPoints> minimumR {};
+        std::array<float, kPreviewPoints> maximumR {};
+        std::array<float, kPreviewSpectrumBins> spectrumDbL {};
+        std::array<float, kPreviewSpectrumBins> spectrumDbR {};
         double durationMs = 0.0;
+        double sourceSampleRate = 0.0;
+        juce::int64 sourceSamples = 0;
         bool loaded = false;
+
+        WaveformPreview()
+        {
+            spectrumDbL.fill (-120.0f);
+            spectrumDbR.fill (-120.0f);
+        }
     };
 
     struct VoiceTailSnapshot
@@ -54,6 +75,7 @@ public:
         float pan = 0.0f;
         float width = 1.0f; // 1.0 = original stereo, 0.0 = mono, 2.0 = widened
         float pitchSemitones = 0.0f;
+        float detuneCents = 0.0f;   // fine tuning, -100 .. +100 cents
         float delayShiftMs = 0.0f;
         float highPassHz = 20.0f;
         float lowPassHz = 20000.0f;
@@ -65,6 +87,7 @@ public:
         int attackCurve = 2;   // 0..7 FL Studio modes (2 = Single curve)
         int decayCurve = 2;
         int releaseCurve = 2;
+        int sustainCurve = 0;  // 0 Lin (flat), 1 Log, 2 Exp, 3 S-curve slope
         float attackTension = 0.35f;
         float decayTension = -0.35f;
         float releaseTension = -0.45f;
@@ -73,9 +96,13 @@ public:
         bool solo = false;
         bool reverse = false;
         bool invertPolarity = false;
+        bool insertRouting = false; // true = dedicated layer bus only, excluded from Master
         float pogo = 0.0f;
         float trimStart = 0.0f;
         float trimEnd = 1.0f;
+        float loopStart = 0.0f; // normalized loop region inside the sample
+        float loopEnd = 1.0f;   // loop is active while loopEnd < trimEnd
+        int voices = kVoicesPerLayer; // 1 .. kMaxVoicesPerLayer
         float fadeInMs = 0.0f;
         float fadeOutMs = 0.0f;
     };
@@ -94,6 +121,9 @@ public:
     static float evaluateCompleteEnvelopeAtMs (const LayerParameters& p, const EnvelopeSchedule& sched, float ageMs) noexcept;
     static float applyPowerTension (float u, float tension) noexcept;
     static float flSegmentLevel (float progress, float y0, float y1, int mode, float tension) noexcept;
+
+    /** True when the layer has a usable loop region strictly inside its trim range. */
+    static bool isLoopActive (const LayerParameters& p) noexcept;
 
     LayeredSampleEngine();
     ~LayeredSampleEngine();
@@ -144,7 +174,7 @@ private:
     struct Voice
     {
         SampleData* sample = nullptr;
-        double position = 0.0;
+        double travel = 0.0;   // unwrapped position in trimmed coordinates
         int delayRemaining = 0;
         int ageSamples = 0;
         float releaseStartLevel = 1.0f;
@@ -169,9 +199,11 @@ private:
     void reclaimRetiredSamplesLocked();
     double computeActiveTailSeconds() noexcept;
     bool isLayerAudible (int layer) const noexcept;
+    int activeVoiceCount (int layer) const noexcept;
     void triggerAllLayers() noexcept;
     void startLayer (int layer, bool ignoreTimingShift = false) noexcept;
     float renderLayerSample (int layer, float& left, float& right) noexcept;
+    static void computePreviewSpectrum (SampleData& data);
 
     juce::AudioFormatManager formatManager;
     mutable juce::CriticalSection sampleStateLock;
@@ -187,8 +219,8 @@ private:
     std::atomic<uint32_t> triggerCount { 0 };
     std::atomic<double> tailLengthSeconds { 0.0 };
     std::array<LayerParameters, kNumLayers> parameters {};
-    std::array<std::array<Voice, kVoicesPerLayer>, kNumLayers> voices {};
-    std::array<std::array<VoiceTailState, kVoicesPerLayer>, kNumLayers> voiceTailStates {};
+    std::array<std::array<Voice, kMaxVoicesPerLayer>, kNumLayers> voices {};
+    std::array<std::array<VoiceTailState, kMaxVoicesPerLayer>, kNumLayers> voiceTailStates {};
     std::array<int, kNumLayers> nextVoiceToSteal {};
     std::array<juce::AudioBuffer<float>, kNumLayers> layerBuffers;
     std::array<juce::dsp::LinkwitzRileyFilter<float>, kNumLayers> layerHighPass;
