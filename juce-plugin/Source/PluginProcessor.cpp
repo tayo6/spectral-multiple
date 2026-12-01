@@ -152,6 +152,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout WaveLensProcessor::createLay
                                                            NormalisableRange<float> (0.0f, 0.99f, 0.001f), 0.0f));
         layout.add (std::make_unique<AudioParameterFloat> (PID { ids::layerTrimEnd (i), 1 }, "Layer " + suffix + " back trim",
                                                            NormalisableRange<float> (0.005f, 1.0f, 0.001f), 1.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (PID { ids::layerLoopStart (i), 1 }, "Layer " + suffix + " loop start",
+                                                           NormalisableRange<float> (0.0f, 0.99f, 0.001f), 0.0f));
+        layout.add (std::make_unique<AudioParameterFloat> (PID { ids::layerLoopEnd (i), 1 }, "Layer " + suffix + " loop end",
+                                                           NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f,
+                                                           AudioParameterFloatAttributes().withLabel ("loop off at 0")));
+        layout.add (std::make_unique<AudioParameterFloat> (PID { ids::layerVoices (i), 1 }, "Layer " + suffix + " voices",
+                                                           NormalisableRange<float> (1.0f, 4.0f, 1.0f), 4.0f));
+        layout.add (std::make_unique<AudioParameterBool> (PID { ids::layerMixerRoute (i), 1 },
+                                                          "Layer " + suffix + " mixer routing", false));
         layout.add (std::make_unique<AudioParameterFloat> (PID { ids::layerFadeIn (i), 1 }, "Layer " + suffix + " fade in",
                                                            NormalisableRange<float> (0.0f, 2000.0f, 1.0f, 0.4f), 0.0f,
                                                            AudioParameterFloatAttributes().withLabel ("ms")));
@@ -237,6 +246,10 @@ WaveLensProcessor::WaveLensProcessor()
         pLayerPogo[(size_t) i] = apvts.getRawParameterValue (ids::layerPogo (i));
         pLayerTrimStart[(size_t) i] = apvts.getRawParameterValue (ids::layerTrimStart (i));
         pLayerTrimEnd[(size_t) i] = apvts.getRawParameterValue (ids::layerTrimEnd (i));
+        pLayerLoopStart[(size_t) i] = apvts.getRawParameterValue (ids::layerLoopStart (i));
+        pLayerLoopEnd[(size_t) i] = apvts.getRawParameterValue (ids::layerLoopEnd (i));
+        pLayerVoices[(size_t) i] = apvts.getRawParameterValue (ids::layerVoices (i));
+        pLayerMixerRoute[(size_t) i] = apvts.getRawParameterValue (ids::layerMixerRoute (i));
         pLayerFadeIn[(size_t) i] = apvts.getRawParameterValue (ids::layerFadeIn (i));
         pLayerFadeOut[(size_t) i] = apvts.getRawParameterValue (ids::layerFadeOut (i));
     }
@@ -556,6 +569,10 @@ void WaveLensProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         params.pogo = pLayerPogo[(size_t) layer]->load (relaxed);
         params.trimStart = pLayerTrimStart[(size_t) layer]->load (relaxed);
         params.trimEnd = pLayerTrimEnd[(size_t) layer]->load (relaxed);
+        params.loopStart = pLayerLoopStart[(size_t) layer]->load (relaxed);
+        params.loopEnd = pLayerLoopEnd[(size_t) layer]->load (relaxed);
+        params.voices = juce::roundToInt (pLayerVoices[(size_t) layer]->load (relaxed));
+        params.routeToMixerBus = pLayerMixerRoute[(size_t) layer]->load (relaxed) > 0.5f;
         params.fadeInMs = pLayerFadeIn[(size_t) layer]->load (relaxed);
         params.fadeOutMs = pLayerFadeOut[(size_t) layer]->load (relaxed);
         layerEngine.setLayerParameters (layer, params);
