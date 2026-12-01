@@ -28,8 +28,13 @@ public:
     static constexpr int kPreLayers = 3;
     // Fixed polyphony per slot: repeated hits can overlap without audio-thread allocation.
     static constexpr int kVoicesPerLayer = 4;
+    // Alias used by the UI (the Kick-909 voice tiles cap the active count per pad).
+    static constexpr int kMaxVoicesPerLayer = kVoicesPerLayer;
     static constexpr double kMaximumPreRollMilliseconds = 100.0;
     static constexpr double kDefaultPreRollMilliseconds = 50.0;
+    // Sustain loops without an AHDSR envelope hold this long before playing
+    // out through the sample tail, so looping voices always end finitely.
+    static constexpr double kDefaultLoopHoldSeconds = 2.0;
     static constexpr int kPreviewPoints = 2048;
 
     struct WaveformPreview
@@ -46,6 +51,7 @@ public:
         bool inRelease = false;
         double remainingSeconds = 0.0;
         double releaseRemainingSeconds = 0.0;
+        float playheadNorm = -1.0f; // 0..1 across the full sample, -1 = unknown
     };
 
     struct LayerParameters
@@ -78,6 +84,10 @@ public:
         float trimEnd = 1.0f;
         float fadeInMs = 0.0f;
         float fadeOutMs = 0.0f;
+        float loopStart = 0.0f;              // 0..1 of the full sample
+        float loopEnd = 0.0f;                // loop engaged when loopEnd > loopStart + 0.001
+        int voices = kVoicesPerLayer;        // 1..4 overlapping voices per hit
+        bool routeToMixerBus = false;        // Mixer/Insert: keep out of the master sum when a bus exists
     };
 
     struct EnvelopeSchedule
@@ -158,6 +168,7 @@ private:
         std::atomic<bool> inRelease { false };
         std::atomic<double> remainingSeconds { 0.0 };
         std::atomic<double> releaseRemainingSeconds { 0.0 };
+        std::atomic<float> playheadNorm { -1.0f };
     };
 
     struct AudioBlockEpochGuard;
@@ -165,7 +176,8 @@ private:
     static void assignVoiceSample (Voice& voice, SampleData* nextSample) noexcept;
     static void resetVoice (Voice& voice) noexcept;
     void publishVoiceTailState (int layer, int voiceIndex, bool active, bool inRelease,
-                                double remainingSeconds, double releaseRemainingSeconds) noexcept;
+                                double remainingSeconds, double releaseRemainingSeconds,
+                                float playheadNormValue = -1.0f) noexcept;
     void reclaimRetiredSamplesLocked();
     double computeActiveTailSeconds() noexcept;
     bool isLayerAudible (int layer) const noexcept;
