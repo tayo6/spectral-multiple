@@ -52,6 +52,10 @@ namespace ids
     inline juce::String layerPogo (int n)    { return "layerPogo" + juce::String (n + 1); }
     inline juce::String layerTrimStart (int n) { return "layerTrimStart" + juce::String (n + 1); }
     inline juce::String layerTrimEnd (int n) { return "layerTrimEnd" + juce::String (n + 1); }
+    inline juce::String layerLoopStart (int n) { return "layerLoopStart" + juce::String (n + 1); }
+    inline juce::String layerLoopEnd (int n) { return "layerLoopEnd" + juce::String (n + 1); }
+    inline juce::String layerVoices (int n) { return "layerVoices" + juce::String (n + 1); }
+    inline juce::String layerMixerRoute (int n) { return "layerMixerRoute" + juce::String (n + 1); }
     inline juce::String layerFadeIn (int n)  { return "layerFadeIn" + juce::String (n + 1); }
     inline juce::String layerFadeOut (int n) { return "layerFadeOut" + juce::String (n + 1); }
 }
@@ -119,6 +123,10 @@ public:
     juce::String getMissingSampleFileName (int layer) const;
     LayeredSampleEngine::WaveformPreview getWaveformPreview (int layer) const noexcept;
     void requestPreview (int layer) noexcept;
+    LayeredSampleEngine::VoiceTailSnapshot getVoiceTailSnapshot (int layer, int voiceIndex) const noexcept
+    {
+        return layerEngine.getVoiceTailSnapshot (layer, voiceIndex);
+    }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -228,6 +236,10 @@ private:
     std::array<std::atomic<float>*, kMaxSignals> pLayerPogo {};
     std::array<std::atomic<float>*, kMaxSignals> pLayerTrimStart {};
     std::array<std::atomic<float>*, kMaxSignals> pLayerTrimEnd {};
+    std::array<std::atomic<float>*, kMaxSignals> pLayerLoopStart {};
+    std::array<std::atomic<float>*, kMaxSignals> pLayerLoopEnd {};
+    std::array<std::atomic<float>*, kMaxSignals> pLayerVoices {};
+    std::array<std::atomic<float>*, kMaxSignals> pLayerMixerRoute {};
     std::array<std::atomic<float>*, kMaxSignals> pLayerFadeIn {};
     std::array<std::atomic<float>*, kMaxSignals> pLayerFadeOut {};
 
