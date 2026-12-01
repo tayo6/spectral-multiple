@@ -1,0 +1,435 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WaveLens pad UI - design reference (verbatim from the product design brief).
+
+  This SVG is the single source of truth for the JUCE editor implemented in
+  Source/PadUI.h, Source/PadHeaderComponent.*, Source/PadWaveDisplay.* and
+  Source/PadControlArea.*. The editor renders a 1100 x 302 canvas:
+
+    - Header strip with device power, title, Pad 1-6 + M tabs and two
+      circular switch buttons (waveform maximize / waveform-spectrum view).
+    - Dark waveform display with time ruler, sample start/end flags and the
+      orange Kick-909 trace, plus the B / M / L / R channel toolbar.
+    - Eleven columns of pad controls: Reverse, Delay Shift, Sample, Root,
+      Detune, Width, Vol, Pan, Sample Start/End, Loop Start/End, Pogo,
+      Mixer/Insert, Voices and the AHDSR Attack/Decay/Sustain/Release rows
+      with per-segment curve shapes.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 302" width="1100" height="302">
+  <defs>
+    <style>
+      .ui-font {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      .title { font-size: 14.5px; font-weight: 600; fill: #1A1A1A; }
+      .tab-text { font-size: 13px; font-weight: 500; fill: #1A1A1A; }
+      .ruler-text { font-size: 12px; font-weight: 500; fill: #808080; }
+      .param-label { font-size: 12px; font-weight: 500; fill: #1A1A1A; }
+      .param-label-sm { font-size: 11.5px; font-weight: 500; fill: #1A1A1A; }
+      .param-val { font-size: 12px; font-weight: 500; fill: #1A1A1A; }
+      .param-val-sm { font-size: 11.5px; font-weight: 500; fill: #1A1A1A; }
+      .ch-btn-text { font-size: 11.5px; font-weight: 500; fill: #5E5E5E; }
+
+      .tab-pill { fill: #8F9294; }
+      .dot-grey { fill: #646668; }
+      .dot-orange { fill: #F7A41D; }
+
+      .btn-active { fill: #BDBDBD; stroke: #555555; stroke-width: 1; }
+      .btn-muted { fill: #9D9D9D; stroke: #585858; stroke-width: 1; }
+      .btn-channel { fill: #B4B4B4; stroke: #5E5E5E; stroke-width: 1; }
+      .tri-indicator { fill: #8A8A8A; }
+    </style>
+
+    <!-- Clip waveform cleanly inside display box -->
+    <clipPath id="waveform-clip">
+      <rect x="15" y="40" width="1042" height="164" />
+    </clipPath>
+
+    <!-- Reusable Hot-Swap / Reload Icon -->
+    <g id="icon-hotswap">
+      <circle cx="0" cy="0" r="8.5" fill="#B2B2B2" stroke="#363636" stroke-width="1.3" />
+      <path d="M -4.2 -1.2 A 4.5 4.5 0 0 1 3.3 -3.2" fill="none" stroke="#222222" stroke-width="1.4" stroke-linecap="round" />
+      <polygon points="2.2,-4.7 5.1,-2.2 1.8,-1.5" fill="#222222" />
+      <path d="M 4.2 1.2 A 4.5 4.5 0 0 1 -3.3 3.2" fill="none" stroke="#222222" stroke-width="1.4" stroke-linecap="round" />
+      <polygon points="-2.2,4.7 -5.1,2.2 -1.8,1.5" fill="#222222" />
+    </g>
+  </defs>
+
+  <!-- Outer Dark Device Frame -->
+  <rect x="0" y="0" width="1100" height="302" fill="#525252" />
+
+  <!-- Top Header Strip -->
+  <rect x="4" y="4" width="1092" height="34" rx="5" fill="#BCBFC2" />
+
+  <!-- Main Body + Seamless Active "Pad 1" Tab -->
+  <path d="M 4 36
+           L 469 36
+           Q 472 36 472 33
+           L 472 12
+           Q 472 7 477 7
+           L 547 7
+           Q 552 7 552 12
+           L 552 33
+           Q 552 36 555 36
+           L 1096 36
+           L 1096 293
+           Q 1096 298 1091 298
+           L 9 298
+           Q 4 298 4 293 Z"
+        fill="#A4A4A4" />
+
+  <!-- Header Left: Device Power & Title -->
+  <g id="header-left" class="ui-font">
+    <circle cx="20" cy="19" r="9.5" fill="#F7A41D" stroke="#3E3E3E" stroke-width="1.3" />
+    <text x="38" y="24" class="title">Kick-909</text>
+  </g>
+
+  <!-- Header Tabs: Pad 1 to Pad 6 + M (Master Pad) -->
+  <g id="header-tabs" class="ui-font">
+    <!-- Pad 1 (Active Tab) -->
+    <text x="512" y="23" text-anchor="middle" class="tab-text">Pad 1</text>
+
+    <!-- Pad 2 -->
+    <rect x="558" y="8" width="80" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="569" cy="18.5" r="3.3" class="dot-grey" />
+    <text x="604" y="23" text-anchor="middle" class="tab-text">Pad 2</text>
+
+    <!-- Pad 3 -->
+    <rect x="644" y="8" width="80" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="655" cy="18.5" r="3.3" class="dot-grey" />
+    <text x="690" y="23" text-anchor="middle" class="tab-text">Pad 3</text>
+
+    <!-- Pad 4 -->
+    <rect x="730" y="8" width="80" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="741" cy="18.5" r="3.3" class="dot-grey" />
+    <text x="776" y="23" text-anchor="middle" class="tab-text">Pad 4</text>
+
+    <!-- Pad 5 -->
+    <rect x="816" y="8" width="80" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="827" cy="18.5" r="3.3" class="dot-grey" />
+    <text x="862" y="23" text-anchor="middle" class="tab-text">Pad 5</text>
+
+    <!-- Pad 6 -->
+    <rect x="902" y="8" width="80" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="913" cy="18.5" r="3.3" class="dot-grey" />
+    <text x="948" y="23" text-anchor="middle" class="tab-text">Pad 6</text>
+
+    <!-- M (Master Pad) -->
+    <rect x="988" y="8" width="48" height="21" rx="4.5" class="tab-pill" />
+    <circle cx="999" cy="18.5" r="3.3" class="dot-orange" />
+    <text x="1019" y="23" text-anchor="middle" class="tab-text">M</text>
+  </g>
+
+  <!-- Header Right Icons: Hot-Swap & Save Preset -->
+  <g id="header-right">
+    <use href="#icon-hotswap" x="1054" y="19" />
+    <g transform="translate(1081, 19)">
+      <circle cx="0" cy="0" r="8.5" fill="#B2B2B2" stroke="#363636" stroke-width="1.3" />
+      <path d="M -4.2 -4.2 L 2.4 -4.2 L 4.2 -2.4 L 4.2 4.2 L -4.2 4.2 Z" fill="#242424" />
+      <rect x="-1.8" y="-4.2" width="3.2" height="2.6" fill="#B2B2B2" />
+      <rect x="-2.4" y="0.4" width="4.8" height="3.2" fill="#B2B2B2" />
+    </g>
+  </g>
+
+  <!-- Waveform Display Container -->
+  <g id="waveform-display" class="ui-font">
+    <rect x="15" y="40" width="1042" height="164" fill="#242924" stroke="#4D4D4D" stroke-width="1" />
+
+    <!-- Center Zero-Crossing Line -->
+    <line x1="15" y1="121" x2="1057" y2="121" stroke="#585858" stroke-width="1" />
+
+    <!-- Time Ruler Ticks & Labels -->
+    <g id="time-ruler">
+      <line x1="16" y1="184" x2="16" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="20" y="192" class="ruler-text">0:00</text>
+
+      <line x1="166.3" y1="184" x2="166.3" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="170" y="192" class="ruler-text">0:00:100</text>
+
+      <line x1="317.6" y1="184" x2="317.6" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="321" y="192" class="ruler-text">0:00:200</text>
+
+      <line x1="468.9" y1="184" x2="468.9" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="472" y="192" class="ruler-text">0:00:300</text>
+
+      <line x1="620.2" y1="184" x2="620.2" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="624" y="192" class="ruler-text">0:00:400</text>
+
+      <line x1="771.5" y1="184" x2="771.5" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="775" y="192" class="ruler-text">0:00:500</text>
+
+      <line x1="922.8" y1="184" x2="922.8" y2="204" stroke="#626262" stroke-width="1" />
+      <text x="926" y="192" class="ruler-text">0:00:600</text>
+
+      <!-- Minor Ticks (25ms intervals) -->
+      <g stroke="#545454" stroke-width="1">
+        <line x1="53.8" y1="197" x2="53.8" y2="204" />
+        <line x1="91.6" y1="197" x2="91.6" y2="204" />
+        <line x1="129.5" y1="197" x2="129.5" y2="204" />
+
+        <line x1="204.1" y1="197" x2="204.1" y2="204" />
+        <line x1="242.0" y1="197" x2="242.0" y2="204" />
+        <line x1="279.8" y1="197" x2="279.8" y2="204" />
+
+        <line x1="355.4" y1="197" x2="355.4" y2="204" />
+        <line x1="393.3" y1="197" x2="393.3" y2="204" />
+        <line x1="431.1" y1="197" x2="431.1" y2="204" />
+
+        <line x1="506.7" y1="197" x2="506.7" y2="204" />
+        <line x1="544.6" y1="197" x2="544.6" y2="204" />
+        <line x1="582.4" y1="197" x2="582.4" y2="204" />
+
+        <line x1="658.0" y1="197" x2="658.0" y2="204" />
+        <line x1="695.9" y1="197" x2="695.9" y2="204" />
+        <line x1="733.7" y1="197" x2="733.7" y2="204" />
+
+        <line x1="809.3" y1="197" x2="809.3" y2="204" />
+        <line x1="847.2" y1="197" x2="847.2" y2="204" />
+        <line x1="885.0" y1="197" x2="885.0" y2="204" />
+
+        <line x1="960.6" y1="197" x2="960.6" y2="204" />
+        <line x1="998.5" y1="197" x2="998.5" y2="204" />
+        <line x1="1036.3" y1="197" x2="1036.3" y2="204" />
+      </g>
+    </g>
+
+    <!-- Sample Start / End Triangle Flags -->
+    <polygon points="15,54 29,62 15,70" fill="#9E9E9E" stroke="#363636" stroke-width="1" />
+    <polygon points="1057,54 1043,62 1057,70" fill="#9E9E9E" stroke="#363636" stroke-width="1" />
+
+    <!-- Kick-909 Waveform Path -->
+    <path clip-path="url(#waveform-clip)"
+          fill="none"
+          stroke="#F8A61C"
+          stroke-width="2.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M 15 121
+             C 16.2 76, 17.1 42, 18.3 42
+             C 20.1 42, 21.4 174, 23.2 174
+             C 25.2 174, 26.6 66, 28.6 66
+             C 30.8 66, 32.5 169, 34.7 169
+             C 37.2 169, 39.0 68, 41.5 68
+             C 44.2 68, 46.3 170, 49.0 170
+             C 52.1 170, 54.3 70, 57.4 70
+             C 60.7 70, 63.1 171, 66.4 171
+             C 70.0 171, 72.7 74, 76.3 74
+             C 80.2 74, 83.0 169, 86.9 169
+             C 91.0 169, 94.1 78, 98.2 78
+             C 102.6 78, 105.9 165, 110.3 165
+             C 115.0 165, 118.5 83, 123.2 83
+             C 128.2 83, 131.8 160, 136.8 160
+             C 142.0 160, 146.0 88, 151.2 88
+             C 156.4 88, 160.3 154, 165.5 154
+             C 171.0 154, 175.2 92, 180.7 92
+             C 186.2 92, 190.3 148, 195.8 148
+             C 201.3 148, 205.4 97, 210.9 97
+             C 216.4 97, 220.6 143, 226.1 143
+             C 231.9 143, 236.2 101, 242.0 101
+             C 247.8 101, 252.0 139, 257.8 139
+             C 263.6 139, 267.9 105, 273.7 105
+             C 279.5 105, 283.8 136, 289.6 136
+             C 295.7 136, 300.2 108, 306.3 108
+             C 312.3 108, 316.9 133, 322.9 133
+             C 328.9 133, 333.5 110.5, 339.5 110.5
+             C 345.6 110.5, 350.1 130.5, 356.2 130.5
+             C 362.2 130.5, 366.8 112.5, 372.8 112.5
+             C 378.9 112.5, 383.4 128.5, 389.5 128.5
+             C 395.5 128.5, 400.1 114.2, 406.1 114.2
+             C 412.4 114.2, 417.2 127.2, 423.5 127.2
+             C 429.8 127.2, 434.6 115.5, 440.9 115.5
+             C 447.2 115.5, 452.0 126.0, 458.3 126.0
+             C 464.6 126.0, 469.4 116.5, 475.7 116.5
+             C 482.0 116.5, 486.8 125.0, 493.1 125.0
+             C 499.4 125.0, 504.2 117.4, 510.5 117.4
+             C 516.8 117.4, 521.6 124.2, 527.9 124.2
+             C 534.2 124.2, 539.0 118.1, 545.3 118.1
+             C 551.6 118.1, 556.4 123.6, 562.7 123.6
+             C 569.0 123.6, 573.8 118.7, 580.1 118.7
+             C 586.4 118.7, 591.2 123.1, 597.5 123.1
+             C 603.8 123.1, 608.6 119.1, 614.9 119.1
+             C 621.2 119.1, 626.0 122.7, 632.3 122.7
+             C 638.6 122.7, 643.4 119.5, 649.7 119.5
+             C 656.0 119.5, 660.8 122.4, 667.1 122.4
+             C 673.4 122.4, 678.2 119.8, 684.5 119.8
+             C 690.8 119.8, 695.6 122.1, 701.9 122.1
+             C 708.2 122.1, 713.0 120.0, 719.3 120.0
+             C 725.6 120.0, 730.4 121.8, 736.7 121.8
+             C 743.0 121.8, 747.8 120.3, 754.1 120.3
+             C 760.4 120.3, 765.2 121.6, 771.5 121.6
+             C 777.8 121.6, 782.6 120.5, 788.9 120.5
+             C 795.2 120.5, 800.0 121.4, 806.3 121.4
+             C 812.9 121.4, 817.9 120.65, 824.5 120.65
+             C 831.1 120.65, 836.0 121.3, 842.6 121.3
+             C 849.2 121.3, 854.2 120.8, 860.8 120.8
+             C 867.4 120.8, 872.3 121.15, 878.9 121.15
+             C 886.0 121.15, 892.0 121.0, 902.0 121.0
+             L 1057 121.0" />
+  </g>
+
+  <!-- Right Side Toolbar: Vertical Slider + B M L R -->
+  <g id="right-toolbar" class="ui-font">
+    <line x1="1066" y1="48" x2="1066" y2="112" stroke="#1E1E1E" stroke-width="1.6" />
+    <polygon points="1084,91 1068,100 1084,109" fill="#9D9D9D" stroke="#424242" stroke-width="1" />
+
+    <rect x="1065" y="114" width="22" height="20" class="btn-channel" />
+    <text x="1076" y="128" text-anchor="middle" class="ch-btn-text">B</text>
+
+    <rect x="1065" y="137" width="22" height="20" class="btn-channel" />
+    <text x="1076" y="151" text-anchor="middle" class="ch-btn-text">M</text>
+
+    <rect x="1065" y="160" width="22" height="20" class="btn-channel" />
+    <text x="1076" y="174" text-anchor="middle" class="ch-btn-text">L</text>
+
+    <rect x="1065" y="183" width="22" height="20" class="btn-channel" />
+    <text x="1076" y="197" text-anchor="middle" class="ch-btn-text">R</text>
+  </g>
+
+  <!-- Bottom Control Area -->
+  <g id="bottom-controls" class="ui-font">
+
+    <!-- Col 1: Reverse & Delay Shift -->
+    <text x="15" y="222" class="param-label">Reverse</text>
+    <rect x="15" y="228" width="62" height="19" class="btn-active" />
+    <text x="46" y="242" text-anchor="middle" class="param-val">Off</text>
+
+    <text x="15" y="264" class="param-label-sm">Delay Shift</text>
+    <rect x="15" y="270" width="62" height="19" class="btn-active" />
+    <text x="43" y="284" text-anchor="middle" class="param-val">0.0 ms</text>
+    <polygon points="75,275 69,279.5 75,284" class="tri-indicator" />
+
+    <!-- Col 2: Sample / Root / Detune / Width -->
+    <text x="85" y="222" class="param-label">Sample</text>
+    <rect x="85" y="228" width="161" height="19" class="btn-muted" />
+    <text x="91" y="242" class="param-val">Kick-909</text>
+    <use href="#icon-hotswap" x="263" y="237.5" />
+
+    <text x="85" y="264" class="param-label">Root</text>
+    <rect x="85" y="270" width="58" height="19" fill="#BDBDBD" />
+    <rect x="85" y="270" width="27" height="19" fill="#52DFFF" />
+    <rect x="85" y="270" width="58" height="19" fill="none" stroke="#555555" stroke-width="1" />
+    <text x="114" y="284" text-anchor="middle" class="param-val">C3</text>
+
+    <text x="149" y="264" class="param-label">Detune</text>
+    <rect x="149" y="270" width="60" height="19" class="btn-active" />
+    <text x="175" y="284" text-anchor="middle" class="param-val">0 ct</text>
+    <polygon points="207,275 200,279.5 207,284" class="tri-indicator" />
+
+    <text x="215" y="264" class="param-label">Width</text>
+    <rect x="215" y="270" width="60" height="19" class="btn-active" />
+    <text x="241" y="284" text-anchor="middle" class="param-val">100 %</text>
+    <polygon points="273,275 266,279.5 273,284" class="tri-indicator" />
+
+    <!-- Col 3: Vol & Pan -->
+    <text x="286" y="222" class="param-label">Vol</text>
+    <rect x="286" y="228" width="66" height="19" class="btn-active" />
+    <text x="314" y="242" text-anchor="middle" class="param-val">0.0 dB</text>
+    <polygon points="350,233 343,237.5 350,242" class="tri-indicator" />
+
+    <text x="286" y="264" class="param-label">Pan</text>
+    <rect x="286" y="270" width="66" height="19" class="btn-active" />
+    <text x="319" y="284" text-anchor="middle" class="param-val">C</text>
+
+    <!-- Col 4: Sample Start & Sample End -->
+    <text x="362" y="222" class="param-label">Sample Start</text>
+    <rect x="362" y="228" width="88" height="19" class="btn-active" />
+    <text x="406" y="242" text-anchor="middle" class="param-val">0</text>
+
+    <text x="362" y="264" class="param-label">Sample End</text>
+    <rect x="362" y="270" width="88" height="19" class="btn-active" />
+    <text x="406" y="284" text-anchor="middle" class="param-val">66113</text>
+
+    <!-- Col 5: Loop Start & Loop End -->
+    <text x="460" y="222" class="param-label">Loop Start</text>
+    <rect x="460" y="228" width="84" height="19" class="btn-active" />
+    <text x="502" y="242" text-anchor="middle" class="param-val">0</text>
+
+    <text x="460" y="264" class="param-label">Loop End</text>
+    <rect x="460" y="270" width="84" height="19" class="btn-active" />
+    <text x="502" y="284" text-anchor="middle" class="param-val">66113</text>
+
+    <!-- Col 6: Pogo Control (Rotary Dial + Value) -->
+    <g id="control-pogo">
+      <text x="593" y="222" text-anchor="middle" class="param-label">Pogo</text>
+      <path d="M 583.1 256.9 A 14 14 0 1 1 602.9 256.9"
+            fill="none" stroke="#5E5E5E" stroke-width="2.2" stroke-linecap="round" />
+      <line x1="593" y1="230.5" x2="593" y2="233.5" stroke="#F7A41D" stroke-width="1.6" />
+      <circle cx="593" cy="247" r="10.2" fill="#BDBDBD" stroke="#4A4A4A" stroke-width="1.1" />
+      <line x1="593" y1="247" x2="593" y2="237.5" stroke="#1A1A1A" stroke-width="1.8" stroke-linecap="round" />
+
+      <rect x="558" y="270" width="70" height="19" class="btn-active" />
+      <text x="590" y="284" text-anchor="middle" class="param-val">0.0 %</text>
+      <polygon points="626,275 619,279.5 626,284" class="tri-indicator" />
+    </g>
+
+    <!-- Col 7: Mixer / Insert & Voices -->
+    <g id="mixer-voices">
+      <text x="642" y="222" class="param-label">Mixer / Insert</text>
+      <rect x="642" y="228" width="96" height="19" class="btn-active" />
+      <text x="686" y="242" text-anchor="middle" class="param-val">1</text>
+      <polygon points="736,233 729,237.5 736,242" class="tri-indicator" />
+
+      <text x="642" y="264" class="param-label">Voices</text>
+      <rect x="642" y="270" width="96" height="19" class="btn-active" />
+      <text x="686" y="284" text-anchor="middle" class="param-val">16</text>
+      <polygon points="736,275 729,279.5 736,284" class="tri-indicator" />
+    </g>
+
+    <!-- Col 8: Attack + Log Curve -->
+    <g id="adsr-attack">
+      <text x="752" y="222" class="param-label">Attack</text>
+      <rect x="752" y="228" width="78" height="19" class="btn-active" />
+      <text x="787" y="242" text-anchor="middle" class="param-val">5.0 ms</text>
+      <polygon points="828,233 821,237.5 828,242" class="tri-indicator" />
+
+      <text x="752" y="264" class="param-label">Curve</text>
+      <rect x="752" y="270" width="78" height="19" class="btn-active" />
+      <path d="M 758 284 C 759 276, 763 275, 769 275" fill="none" stroke="#1A1A1A" stroke-width="1.4" stroke-linecap="round" />
+      <text x="775" y="283.5" class="param-val-sm">Log</text>
+      <polygon points="816,276 824,276 820,283" fill="#1A1A1A" />
+    </g>
+
+    <!-- Col 9: Decay + Exp Curve -->
+    <g id="adsr-decay">
+      <text x="838" y="222" class="param-label">Decay</text>
+      <rect x="838" y="228" width="78" height="19" class="btn-active" />
+      <text x="873" y="242" text-anchor="middle" class="param-val">250 ms</text>
+      <polygon points="914,233 907,237.5 914,242" class="tri-indicator" />
+
+      <text x="838" y="264" class="param-label">Curve</text>
+      <rect x="838" y="270" width="78" height="19" class="btn-active" />
+      <path d="M 844 275 C 846 282, 850 284, 855 284" fill="none" stroke="#1A1A1A" stroke-width="1.4" stroke-linecap="round" />
+      <text x="861" y="283.5" class="param-val-sm">Exp</text>
+      <polygon points="902,276 910,276 906,283" fill="#1A1A1A" />
+    </g>
+
+    <!-- Col 10: Sustain + Linear Curve -->
+    <g id="adsr-sustain">
+      <text x="924" y="222" class="param-label">Sustain</text>
+      <rect x="924" y="228" width="78" height="19" class="btn-active" />
+      <text x="959" y="242" text-anchor="middle" class="param-val">75 %</text>
+      <polygon points="1000,233 993,237.5 1000,242" class="tri-indicator" />
+
+      <text x="924" y="264" class="param-label">Curve</text>
+      <rect x="924" y="270" width="78" height="19" class="btn-active" />
+      <line x1="930" y1="276" x2="941" y2="283" stroke="#1A1A1A" stroke-width="1.4" stroke-linecap="round" />
+      <text x="947" y="283.5" class="param-val-sm">Lin</text>
+      <polygon points="988,276 996,276 992,283" fill="#1A1A1A" />
+    </g>
+
+    <!-- Col 11: Release + S-Curve -->
+    <g id="adsr-release">
+      <text x="1010" y="222" class="param-label">Release</text>
+      <rect x="1010" y="228" width="78" height="19" class="btn-active" />
+      <text x="1045" y="242" text-anchor="middle" class="param-val">120 ms</text>
+      <polygon points="1086,233 1079,237.5 1086,242" class="tri-indicator" />
+
+      <text x="1010" y="264" class="param-label">Curve</text>
+      <rect x="1010" y="270" width="78" height="19" class="btn-active" />
+      <path d="M 1015 275 C 1020 275, 1021 284, 1026 284" fill="none" stroke="#1A1A1A" stroke-width="1.4" stroke-linecap="round" />
+      <text x="1030" y="283.5" class="param-val-sm">S-Crv</text>
+      <polygon points="1074,276 1082,276 1078,283" fill="#1A1A1A" />
+    </g>
+
+  </g>
+</svg>
